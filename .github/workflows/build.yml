@@ -1,0 +1,60 @@
+name: Build Miatoll SukiSU KPM
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout Kernel
+        uses: actions/checkout@v4
+        with:
+          depth: 1
+
+      - name: Install Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libncurses5-dev libssl-dev libelf-dev python3 unzip wget zip zstd device-tree-compiler
+
+      - name: Get Clang Compiler
+        run: |
+          mkdir -p $HOME/clang
+          wget -q https://github.com -O clang.tar.gz
+          tar -xzf clang.tar.gz -C $HOME/clang
+
+      - name: Add SukiSU Nova
+        run: |
+          curl -LSs "https://githubusercontent.com" | bash -s builtin
+
+      - name: Build Kernel
+        run: |
+          export PATH="$HOME/clang/bin:$PATH"
+          make O=out ARCH=arm64 vendor/miatoll_defconfig
+          make -j$(nproc --all) O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+
+      - name: Unlock KPM
+        run: |
+          cd out/arch/arm64/boot
+          wget -q https://github.com -O patch_linux || true
+          if [ -f patch_linux ] && [ -s patch_linux ]; then
+            chmod +x patch_linux
+            ./patch_linux
+            mv oImage Image
+          fi
+
+      - name: Create Flashable ZIP
+        run: |
+          git clone --depth=1 https://github.com AnyKernel3
+          cp out/arch/arm64/boot/Image AnyKernel3/
+          cp out/arch/arm64/boot/dtbo.img AnyKernel3/ 2>/dev/null || true
+          cat out/arch/arm64/boot/dts/qcom/*.dtb > AnyKernel3/dtb 2>/dev/null || true
+          sed -i 's/do.devicecheck=1/do.devicecheck=0/g' AnyKernel3/anykernel.sh
+          cd AnyKernel3
+          zip -r9 ../Miatoll-SukiSU-KPM.zip * -x .git README.md *placeholder
+
+      - name: Save ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: Miatoll-SukiSU-KPM
+          path: Miatoll-SukiSU-KPM.zip
